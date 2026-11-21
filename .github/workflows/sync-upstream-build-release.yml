@@ -1,10 +1,9 @@
 # 同步上游并构建 Release RPK（Redmi Watch 6 适配 fork）
 #
-# 功能：
-# 1. 每小时检查上游 Alittlejelly/NexioSchedule-for-MiBand (main) 是否有新提交
-# 2. 有更新时：把 fork main 对齐上游最新，并重新应用定制补丁层（rw6 适配 + sync 稳定性）
-# 3. 在 build-snapshot 上干净重放补丁 → 注入版本号 → 用本 fork 调试证书签名 → npx aiot build
-# 4. 上传 .rpk 构建产物 + 发布 GitHub Release
+# 功能（仅手动触发，已停用 cron 自动同步/编译）：
+# 1. 手动运行时对齐上游锁定 tag v1.1.2（不跟随上游 main），并重新应用定制补丁层
+# 2. 在 build-snapshot 上干净重放补丁 → 注入版本号 → 用本 fork 调试证书签名 → npx aiot build
+# 3. 上传 .rpk 构建产物 + 发布 GitHub Release
 #
 # 首次部署后请在 Actions 页面手动 Run workflow 一次，生成第一个 RPK。
 #
@@ -22,9 +21,7 @@
 name: 同步上游并构建 Release RPK
 
 "on":
-  schedule:
-    - cron: '0 3 */2 * *'        # 每隔 2 天凌晨 3 点检查上游是否有新提交
-  workflow_dispatch: {}          # 支持手动触发
+  workflow_dispatch: {}          # 仅手动触发（已停用定时自动同步/编译）
 
 permissions:
   contents: write
