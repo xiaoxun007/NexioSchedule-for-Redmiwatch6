@@ -11,6 +11,11 @@
 name: RW6 2.0.6 适配版构建
 
 "on":
+  # GitHub 仅对默认分支上注册的 workflow 开放 workflow_dispatch；本工作流只存在于
+  # feat/rw6-2.0.6 分支（main 保持不动），故同时用 push 到该分支触发，保证云端 CI 可跑。
+  push:
+    branches:
+      - feat/rw6-2.0.6
   workflow_dispatch: {}
 
 permissions:
