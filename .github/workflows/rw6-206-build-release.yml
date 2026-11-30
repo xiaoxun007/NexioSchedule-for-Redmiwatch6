@@ -1,0 +1,64 @@
+# RW6 2.0.6 适配版专属构建（feat/rw6-2.0.6 分支，仅手动触发）
+#
+# 与 main 的 sync-upstream-build-release.yml 完全独立：
+# - 只检出 feat/rw6-2.0.6（基线 = 上游 2.0.6 / 67009958，已含 designWidth 432 尺寸重推 + 手势分区适配）
+# - 不做上游 fetch/同步、不 apply patches、不注入/改写版本号（versionName 2.0.6-release / versionCode 206 保持原样）
+# - 仅：装 Node 依赖 → aiot-toolkit 构建 → 从 signing/ b64 还原调试证书签名 → 上传 rpk 产物
+#
+# 注意：.gitignore 忽略了 .github/，本文件必须 force-add：
+#   git add -f .github/workflows/rw6-206-build-release.yml
+
+name: RW6 2.0.6 适配版构建
+
+"on":
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    env:
+      # 旧版 hap-toolkit/webpack 在新版 Node 上用 md4 hash，需 openssl-legacy-provider
+      NODE_OPTIONS: --openssl-legacy-provider
+    steps:
+      - name: 检出 feat/rw6-2.0.6（含完整历史）
+        uses: actions/checkout@v4
+        with:
+          ref: feat/rw6-2.0.6
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 还原签名证书（base64 → sign/debug）
+        run: |
+          mkdir -p sign/debug
+          base64 -d signing/debug-certificate.pem.b64 > sign/debug/certificate.pem
+          base64 -d signing/debug-private.pem.b64   > sign/debug/private.pem
+          chmod 600 sign/debug/*.pem
+          # npx aiot build 会自动用 sign/debug 对 rpk 签名
+          ls -l sign/debug/
+
+      - name: 安装系统依赖（zip/unzip，hap-toolkit 打包需要）
+        run: sudo apt-get install -y zip unzip || true
+
+      - name: 安装 Node 依赖并构建 rpk
+        id: build
+        run: |
+          node -v && npm -v
+          # package-lock.json 已入库，npm ci 复现锁定依赖
+          npm ci
+          npx aiot build
+          echo "=== dist 产物 ===" && ls -l dist/
+          RPK=$(ls dist/*.rpk | head -1)
+          [ -z "$RPK" ] && { echo "❌ 未找到 rpk 产物"; exit 1; }
+          ASSET="NexioSchedule-rw6-v2.0.6-rw6.rpk"
+          cp "$RPK" "dist/$ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_OUTPUT"
+          ls -l "dist/$ASSET"
+
+      - name: 上传 rpk 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexioSchedule-rw6-v2.0.6-rw6
+          path: dist/NexioSchedule-rw6-v2.0.6-rw6.rpk
