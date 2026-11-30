@@ -244,8 +244,12 @@ import schedule from '../../common/schedule'
 import util from '../../common/util'
 import device from '@system.device'
 
-/** 左缘留给系统「右滑回桌面」的宽度，与 .sys-back-edge 保持一致 */
-const EDGE_W = 14
+/** 左缘留给系统「右滑回桌面」的宽度，与 .sys-back-edge 保持一致（432 设计宽下 14×432/336≈18） */
+const EDGE_W = 18
+/** 顶部日期区高度：固定头部 .hd 的高度（与 headmask 实心段咬合，CSS .hd height:95px）。
+ *  起手 y < 该阈值时落在日期头内，左右滑不切日；课表区及以下才响应切日。
+ *  432 设计宽下 CSS px 与设备 px 1:1，阈值直接取头部高度 95，不沿用旧版 160。 */
+const HEAD_ZONE_H = 95
 /** 设计稿主卡图标：正在上课 / 下节课 用纸飞机，快上课了 用喇叭 */
 const ICON_PLANE = '/common/hero_plane.png'
 const ICON_MEGAPHONE = '/common/hero_megaphone.png'
@@ -304,7 +308,7 @@ export default {
     /* 与 manifest.json 的 versionName 保持一致 */
     versionName: '2.0.6-release',
     /* 回传浮层：对端（AstroBox 插件）拉课表时覆盖全屏。
-       xferCls 是进度条填充宽度类（xf0/xf5…/xf100，满宽 182px），
+       xferCls 是进度条填充宽度类（xf0/xf5…/xf100，满宽 234px），
        由 sync.onExportState 推进 */
     xferActive: false,
     xferCls: 'xf0',
@@ -338,7 +342,7 @@ export default {
     // 对端拉课表时盖一层「正在回传课表」：发送是瞬时的，进度按时间推进
     this.unsubscribeExport = sync.onExportState((st) => {
       this.xferActive = !!st.active
-      // 满宽 182px（设计稿），按 5% 一档换算成宽度类（见 .xfN 样式）
+      // 满宽 234px（432 设计宽下由 182×432/336 重推），按 5% 一档换算成宽度类（见 .xfN 样式）
       const step = Math.min(100, Math.max(0, Math.round((st.percent || 0) / 5) * 5))
       this.xferCls = 'xf' + step
     })
@@ -618,13 +622,21 @@ export default {
     const x = t.clientX != null ? t.clientX : t.pageX != null ? t.pageX : t.x
     const y = t.clientY != null ? t.clientY : t.pageY != null ? t.pageY : t.y
     if (x == null || y == null) return null
-    return { x: x, y: y }
+    // 坐标缺失 / 非有限值（undefined、NaN、Infinity）一律按取不到处理，
+    // 交给 onTouchStart 走「全屏可切日」的安全降级，不抛异常、不卡死。
+    const nx = Number(x)
+    const ny = Number(y)
+    if (!isFinite(nx) || !isFinite(ny)) return null
+    return { x: nx, y: ny }
   },
   onTouchStart(e) {
     const t = e && e.touches && e.touches[0]
     const p = this.touchXY(t)
     // 左缘起手不切日，留给系统「右滑回桌面」
     this._touchFromEdge = !!(p && p.x <= EDGE_W)
+    // 顶部日期区（日期头下缘以上）不切日；坐标取不到时该标志为 false，
+    // 安全降级为全屏可切日
+    this._touchInHeadZone = !!(p && p.y < HEAD_ZONE_H)
     // 同一手势只允许触发一次切日（出入场双层都会挂 handler）
     this._gestureSwiped = false
     // 按住期间抑制 60s 定时刷新（见 onInit 的 setInterval）
@@ -638,6 +650,13 @@ export default {
     // 左缘起手的滑动交给系统返回，应用内不响应
     if (this._touchFromEdge) {
       this._touchFromEdge = false
+      this._touchInHeadZone = false
+      return
+    }
+    // 起手落在顶部日期区（日期头内）不切日，留给头部自身区域；
+    // 课表区及以下才左右滑切日
+    if (this._touchInHeadZone) {
+      this._touchInHeadZone = false
       return
     }
     if (this._gestureSwiped) return
@@ -722,7 +741,7 @@ export default {
     position: absolute;
     left: 0px;
     top: 0px;
-    width: 14px;
+    width: 18px;
     height: 100%;
     background-color: transparent;
   }
@@ -741,9 +760,9 @@ export default {
   .screen {
     width: 100%;
     flex-direction: column;
-    padding-bottom: 150px;
+    padding-bottom: 161px;
     /* 保证可滚动/回弹：内容不足一屏时也有滚动高度 */
-    min-height: 520px;
+    min-height: 554px;
   }
 
   /* ---------------- 头部 ----------------
@@ -759,9 +778,9 @@ export default {
     top: 0px;
     height: 95px;
     flex-direction: column;
-    padding-top: 10px;
-    padding-right: 14px;
-    padding-left: 14px;
+    padding-top: 11px;
+    padding-right: 18px;
+    padding-left: 18px;
     background-color: #000000;
   }
 
@@ -784,7 +803,7 @@ export default {
   /* 日期：可收缩（长日期让位给时钟），不会被压到换行 */
   .hd-date {
     flex-shrink: 1;
-    font-size: 32px;
+    font-size: 38px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -793,7 +812,7 @@ export default {
   /* 概览：吃满整屏宽度（336 - 28 = 308px），文案再长也不会折行 */
   .hd-sum {
     width: 100%;
-    font-size: 32px;
+    font-size: 38px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -802,7 +821,7 @@ export default {
   /* 时钟：不给固定宽度，按内容自适应并被顶到右缘；flex-shrink: 0 防止被压扁 */
   .hd-clock {
     flex-shrink: 0;
-    font-size: 32px;
+    font-size: 38px;
     font-weight: bold;
     color: #ffffff;
     text-align: right;
@@ -816,8 +835,8 @@ export default {
   .hero-wrap {
     width: 100%;
     flex-direction: column;
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 5px;
+    padding-right: 5px;
   }
 
   /* 卡片本体不设内边距：内边距交给 .hero-body，
@@ -827,7 +846,7 @@ export default {
     width: 100%;
     flex-direction: column;
     position: relative;
-    border-radius: 22px;
+    border-radius: 26px;
     background-color: #222222;
     overflow: hidden;
   }
@@ -835,10 +854,10 @@ export default {
   .hero-body {
     width: 100%;
     flex-direction: column;
-    padding-top: 10px;
-    padding-right: 8.5px;
-    padding-bottom: 10px;
-    padding-left: 14px;
+    padding-top: 11px;
+    padding-right: 11px;
+    padding-bottom: 11px;
+    padding-left: 18px;
   }
 
   /* 渐变底：绝对定位铺满卡片，PNG 自带圆角 22 与合成后的不透明渐变。
@@ -857,14 +876,14 @@ export default {
   /* 设计稿：图标右边缘 = 卡片内容右边缘（328 - 8.5 = 319.5），顶边距卡片顶 10px */
   .hero-icon {
     position: absolute;
-    top: 10px;
-    right: 8.5px;
-    width: 79px;
-    height: 78px;
+    top: 11px;
+    right: 11px;
+    width: 102px;
+    height: 101px;
   }
 
   .hero-label {
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.75);
     lines: 1;
@@ -878,7 +897,7 @@ export default {
 
   .hero-name {
     width: 100%;
-    font-size: 36px;
+    font-size: 43px;
     font-weight: bold;
     color: #ffffff;
     lines: -1;
@@ -886,7 +905,7 @@ export default {
 
   .hero-cd {
     width: 100%;
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     lines: 1;
   }
@@ -901,11 +920,11 @@ export default {
 
   .hero-meta {
     width: 100%;
-    font-size: 22px;
+    font-size: 26px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.75);
     lines: -1;
-    margin-top: 10px;
+    margin-top: 11px;
   }
 
   /* ---------------- 分组标题 ----------------
@@ -915,10 +934,10 @@ export default {
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    padding-top: 12px;
-    padding-right: 14px;
-    padding-bottom: 12px;
-    padding-left: 14px;
+    padding-top: 13px;
+    padding-right: 18px;
+    padding-bottom: 13px;
+    padding-left: 18px;
   }
 
   .sec-line {
@@ -930,12 +949,12 @@ export default {
 
   .sec-label {
     flex-shrink: 0;
-    font-size: 22px;
+    font-size: 26px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.8);
     text-align: center;
-    margin-left: 10px;
-    margin-right: 10px;
+    margin-left: 13px;
+    margin-right: 13px;
     lines: 1;
   }
 
@@ -945,26 +964,26 @@ export default {
   .card-wrap {
     width: 100%;
     flex-direction: column;
-    padding-left: 4px;
-    padding-right: 4px;
-    margin-bottom: 10px;
+    padding-left: 5px;
+    padding-right: 5px;
+    margin-bottom: 11px;
   }
 
   .card {
     width: 100%;
     flex-direction: column;
-    padding-top: 10px;
-    padding-right: 9px;
-    padding-bottom: 10px;
-    padding-left: 14px;
+    padding-top: 11px;
+    padding-right: 12px;
+    padding-bottom: 11px;
+    padding-left: 18px;
     background-color: #222222;
-    border-radius: 22px;
+    border-radius: 26px;
     overflow: visible;
   }
 
   .card-stat {
     width: 100%;
-    font-size: 24px;
+    font-size: 29px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.5);
     lines: 1;
@@ -977,7 +996,7 @@ export default {
 
   .card-name {
     width: 100%;
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: #ffffff;
     lines: -1;
@@ -985,7 +1004,7 @@ export default {
 
   .card-time {
     width: 100%;
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: #6CAFFF;
     lines: 1;
@@ -993,11 +1012,11 @@ export default {
 
   .card-meta {
     width: 100%;
-    font-size: 22px;
+    font-size: 26px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.75);
     lines: -1;
-    margin-top: 10px;
+    margin-top: 11px;
   }
 
   /* ---------------- 空状态 ----------------
@@ -1007,17 +1026,17 @@ export default {
      无课程时不会压在底栏的渐隐上。 */
   .empty {
     width: 100%;
-    height: 204px;
+    height: 218px;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding-top: 40px;
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-top: 43px;
+    padding-left: 5px;
+    padding-right: 5px;
   }
 
   .empty-text {
-    font-size: 24px;
+    font-size: 29px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.5);
     text-align: center;
@@ -1031,35 +1050,35 @@ export default {
     justify-content: center;
     align-items: center;
     /* 上边距 15px：比设计稿的 10px 多 5px，让「关于/今」离底栏渐隐区再远一点 */
-    padding-top: 15px;
-    padding-bottom: 10px;
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-top: 16px;
+    padding-bottom: 11px;
+    padding-left: 5px;
+    padding-right: 5px;
   }
 
   .pill {
-    height: 52px;
+    height: 56px;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    border-radius: 53px;
+    border-radius: 64px;
   }
 
   .pill-about {
-    width: 106px;
+    width: 136px;
     background-color: #222222;
   }
 
   /* 「今」跟在「关于」右侧，间距 10px（Vela 无 gap，用 margin 代替）。
      它是条件渲染：回到今天就不存在，于是「关于」被 .actions 居中归位。 */
   .pill-today {
-    width: 92px;
-    margin-left: 10px;
+    width: 118px;
+    margin-left: 13px;
     background-color: #1580FF;
   }
 
   .pill-text {
-    font-size: 24px;
+    font-size: 29px;
     font-weight: bold;
     color: #ffffff;
     text-align: center;
@@ -1080,16 +1099,16 @@ export default {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    padding-top: 24px;
-    padding-right: 44px;
+    padding-top: 26px;
+    padding-right: 57px;
     padding-bottom: 6px;
-    padding-left: 44px;
+    padding-left: 57px;
     background-color: #000000;
   }
 
   .daybar-btn {
-    width: 32px;
-    height: 34px;
+    width: 41px;
+    height: 36px;
     flex-shrink: 0;
     flex-direction: column;
     justify-content: center;
@@ -1097,15 +1116,15 @@ export default {
   }
 
   .caret {
-    width: 32px;
-    height: 32px;
+    width: 41px;
+    height: 34px;
     flex-shrink: 0;
   }
 
   .daybar-text {
     flex-grow: 1;
     flex-shrink: 1;
-    font-size: 26px;
+    font-size: 31px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.8);
     text-align: center;
@@ -1175,80 +1194,80 @@ export default {
      比关于页实际底栏高出一大截，滚到底时就会在最后一条内容和渐隐带之间
      露出一段 95px 的纯黑空隙。 */
   .screen-about {
-    min-height: 620px;
+    min-height: 654px;
     padding-bottom: 95px;
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 5px;
+    padding-right: 5px;
   }
 
   /* ---------------- 关于页头部（38:418） ----------------
      ‹ 返回(32) + 应用状态(28) + 右侧时钟(28)，整行高 62 */
   .ab-head {
     width: 100%;
-    height: 62px;
+    height: 66px;
     flex-direction: row;
     align-items: center;
   }
 
   .ab-back {
-    width: 32px;
-    height: 32px;
+    width: 41px;
+    height: 34px;
     /* 屏内 x=0 对应设计稿 x=4，返回图标设计稿在 x=14 */
-    margin-left: 10px;
+    margin-left: 13px;
   }
 
   .ab-caret {
-    width: 32px;
-    height: 32px;
+    width: 41px;
+    height: 34px;
   }
 
   .ab-title {
     flex: 1;
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
-    margin-left: 7px;
+    margin-left: 9px;
   }
 
   .ab-clock {
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
-    margin-right: 10px;
+    margin-right: 13px;
   }
 
   /* ---------------- 应用信息行（38:423，高 102，无卡片背景） ----------------
      白圆图标 72 @ (14,10)，文字块 @ (98,13)：名称 28 / 版本 22 */
   .ab-app {
     width: 100%;
-    height: 102px;
+    height: 109px;
     flex-direction: row;
   }
 
   .ab-app-icon {
-    width: 72px;
-    height: 72px;
-    margin-top: 10px;
-    margin-left: 10px;
+    width: 93px;
+    height: 93px;
+    margin-top: 11px;
+    margin-left: 13px;
   }
 
   .ab-app-text {
     flex-direction: column;
-    margin-top: 13px;
-    margin-left: 12px;
+    margin-top: 14px;
+    margin-left: 15px;
   }
 
   .ab-app-name {
-    font-size: 28px;
+    font-size: 34px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
   }
 
   .ab-app-ver {
-    font-size: 22px;
+    font-size: 26px;
     color: rgba(255, 255, 255, 0.7);
     lines: 1;
     margin-top: 4px;
@@ -1262,7 +1281,7 @@ export default {
        时间 28px @ (14,62)   说明 22px @ (14,99)
      （选择器用单类：Vela 不保证支持 .a.b 复合写法，宽度/底色仍由 .card 提供） */
   .status-card {
-    height: 138px;
+    height: 148px;
     padding: 0px;
     position: relative;
     overflow: hidden;
@@ -1278,16 +1297,16 @@ export default {
 
   .st-row1 {
     position: absolute;
-    left: 14px;
+    left: 18px;
     top: 0px;
-    height: 48px;
+    height: 51px;
     flex-direction: row;
     align-items: center;
   }
 
   .st-title {
-    font-size: 32px;
-    margin-top: 20px;
+    font-size: 38px;
+    margin-top: 21px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -1297,17 +1316,17 @@ export default {
      中心点保持不动（原 64x64 @ top17/right15 的中心在 right47/top49） */
   .st-icon {
     position: absolute;
-    top: 10px;
-    right: 7.5px;
-    width: 79px;
-    height: 78px;
+    top: 11px;
+    right: 10px;
+    width: 102px;
+    height: 101px;
   }
 
   .st-time {
     position: absolute;
-    left: 14px;
-    top: 62px;
-    font-size: 28px;
+    left: 18px;
+    top: 66px;
+    font-size: 34px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -1320,9 +1339,9 @@ export default {
 
   .st-label {
     position: absolute;
-    left: 14px;
-    top: 99px;
-    font-size: 22px;
+    left: 18px;
+    top: 106px;
+    font-size: 26px;
     color: rgba(255, 255, 255, 0.75);
     lines: 1;
   }
@@ -1331,14 +1350,14 @@ export default {
      设计稿 letter-spacing 4.4px，Vela 不支持，此处只保留字号/字重 */
   .sec-wrap {
     width: 100%;
-    height: 57px;
+    height: 61px;
     flex-direction: row;
     justify-content: center;
     align-items: center;
   }
 
   .section-label {
-    font-size: 22px;
+    font-size: 26px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -1350,72 +1369,72 @@ export default {
      字号按 Pro 自身刻度（st-* 相对标准版约 1.23x），不是等比缩放标准版数值：
      文件里已有告诫，等比缩会让字号和首页对不上。 */
   .how-card {
-    padding-top: 16px;
-    padding-right: 12px;
-    padding-bottom: 16px;
-    padding-left: 12px;
+    padding-top: 17px;
+    padding-right: 15px;
+    padding-bottom: 17px;
+    padding-left: 15px;
     justify-content: center;
     align-items: center;
   }
 
   .how-l1 {
     width: 100%;
-    font-size: 26px;
+    font-size: 31px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.75);
     text-align: center;
-    line-height: 36px;
+    line-height: 39px;
     lines: 1;
   }
 
   /* 品牌名走首页同款蓝（hero-cd 蓝），字号压住整张卡 */
   .how-l2 {
     width: 100%;
-    font-size: 30px;
+    font-size: 36px;
     font-weight: bold;
     color: #6CAFFF;
     text-align: center;
-    line-height: 36px;
+    line-height: 39px;
     lines: 1;
   }
 
   .how-l3 {
     width: 100%;
-    font-size: 26px;
+    font-size: 31px;
     font-weight: bold;
     color: rgba(255, 255, 255, 0.75);
     text-align: center;
-    line-height: 36px;
+    line-height: 39px;
     lines: 1;
   }
 
   /* ---------------- 人员卡（38:456，328x260） ----------------
      3 行 64px @ y=14/98/182（行距 20）；行内：64 头像 + 10 间隙 + 文字 */
   .people-card {
-    height: 260px;
+    height: 278px;
     padding: 0px;
     position: relative;
   }
 
   .person {
     position: absolute;
-    left: 14px;
-    width: 300px;
-    height: 64px;
+    left: 18px;
+    width: 386px;
+    height: 69px;
     flex-direction: row;
     align-items: center;
   }
 
-  .p1 { top: 14px; }
-  .p2 { top: 98px; }
-  .p3 { top: 182px; }
+  .p1 { top: 15px; }
+  .p2 { top: 105px; }
+  .p3 { top: 195px; }
 
   /* 图已预裁圆形透明边，勿再用 border-radius 二次硬裁 */
   .avatar {
-    width: 64px;
-    height: 64px;
+    width: 69px;
+    height: 69px;
     background-color: transparent;
-    margin-right: 10px;
+    margin-right: 13px;
   }
 
   .person-text {
@@ -1423,14 +1442,14 @@ export default {
   }
 
   .person-name {
-    font-size: 24px;
+    font-size: 29px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
   }
 
   .person-role {
-    font-size: 20px;
+    font-size: 24px;
     color: rgba(255, 255, 255, 0.75);
     lines: 1;
     margin-top: 2px;
@@ -1441,44 +1460,44 @@ export default {
      底部绿带 206x84（上缘弧形取自 SVG path，烘成 rw_band.png）+「微信」。
      按需求：二维码只展示，点击不放大也不跳页。 */
   .rw-card {
-    height: 296px;
+    height: 317px;
     padding: 0px;
     align-items: center;
   }
 
   .rw-block {
     position: relative;
-    width: 206px;
-    height: 268px;
-    margin-top: 14px;
+    width: 265px;
+    height: 287px;
+    margin-top: 15px;
     background-color: #ffffff;
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
   }
 
   .rw-qr {
     position: absolute;
-    left: 10px;
+    left: 13px;
     top: 0px;
-    width: 186px;
-    height: 202px;
+    width: 239px;
+    height: 216px;
   }
 
   .rw-band {
     position: absolute;
     left: 0px;
-    top: 184px;
-    width: 206px;
-    height: 84px;
+    top: 197px;
+    width: 265px;
+    height: 90px;
   }
 
   .rw-band-text {
     position: absolute;
     left: 0px;
-    top: 232px;
+    top: 248px;
     width: 100%;
     text-align: center;
-    font-size: 24px;
+    font-size: 29px;
     font-weight: bold;
     color: #ffffff;
     lines: 1;
@@ -1495,30 +1514,30 @@ export default {
   /* 头部：圆角矩形屏的顶部两角会裁切贴边文字 —— 左右内边距 14→30 往里缩，
      padding-top 10→14 让首行离顶角更远。高度保持 95 不变（与 headmask 咬合）。 */
   .hd-wide {
-    padding-top: 14px;
-    padding-right: 30px;
-    padding-left: 30px;
+    padding-top: 15px;
+    padding-right: 39px;
+    padding-left: 39px;
   }
 
   /* 翻日栏：贴底不变（与 barmask 实心段咬合），内容上移 —— padding-top 24→14，
      星期与箭头整体抬高约 10px，远离底部圆角。 */
   .daybar-wide {
-    padding-top: 14px;
+    padding-top: 15px;
   }
 
   /* 空态：整块压矮并上移（204→150、上内边距 40→10），
      「请连接手机」文案与后面的关于按钮一起上移，不再沉在屏幕下半部。 */
   .empty-wide {
-    height: 150px;
-    padding-top: 10px;
+    height: 161px;
+    padding-top: 11px;
   }
 
   /* 关于页头部：右侧时钟贴边会被 RW6 的右圆角裁切（实机截图 09:12 被切）。
      左右各加 20px 内边距（叠加返回/时钟自身的 10px margin = 距边 30px，
      与首页 hd-wide 的 30px 内缩对齐）。 */
   .ab-head-wide {
-    padding-left: 20px;
-    padding-right: 20px;
+    padding-left: 26px;
+    padding-right: 26px;
   }
 
   /* ---------------- 回传浮层（设计稿 336x480）----------------
@@ -1542,25 +1561,25 @@ export default {
   }
 
   .xfer-circle {
-    width: 164px;
-    height: 164px;
+    width: 198px;
+    height: 198px;
     flex-shrink: 0;
-    border-radius: 82px;
+    border-radius: 99px;
     align-items: center;
     justify-content: center;
     background-color: #4A8BFF;
   }
 
   .xfer-arrow {
-    width: 99px;
-    height: 101px;
+    width: 127px;
+    height: 130px;
   }
 
   /* 圆下缘 → 文字基线：设计稿 286.76 → 330.6，去掉字身高度约 21px */
   .xfer-text {
-    margin-top: 21px;
-    font-size: 26px;
-    line-height: 31px;
+    margin-top: 22px;
+    font-size: 31px;
+    line-height: 33px;
     font-weight: bold;
     color: #FFFFFF;
     text-align: center;
@@ -1568,45 +1587,45 @@ export default {
 
   /* 文字下缘 → 进度条：设计稿 337 → 352.43，约 15px */
   .xfer-track {
-    width: 182px;
-    height: 9px;
+    width: 234px;
+    height: 10px;
     flex-shrink: 0;
-    margin-top: 15px;
-    border-radius: 5px;
+    margin-top: 16px;
+    border-radius: 6px;
     flex-direction: row;
     background-color: #1B2B45;
   }
 
   .xfer-fill {
-    height: 9px;
-    border-radius: 5px;
+    height: 10px;
+    border-radius: 6px;
     background-color: #4A8BFF;
   }
 
-  /* 进度填充宽度：满宽 182px，按 5% 一档切成类（满宽 = 182×pct/100，四舍五入）。
+  /* 进度填充宽度：满宽 234px，按 5% 一档切成类（满宽 = 234×pct/100，四舍五入）。
      不用内联 style 绑定 —— 这个项目里没有先例，Vela 各版本对 style 动态绑定
      的支持不一致；class 绑定（class="a {{b}}"）在本页已验证可用。 */
   .xf0 { width: 0px; }
-  .xf5 { width: 9px; }
-  .xf10 { width: 18px; }
-  .xf15 { width: 27px; }
-  .xf20 { width: 36px; }
-  .xf25 { width: 46px; }
-  .xf30 { width: 55px; }
-  .xf35 { width: 64px; }
-  .xf40 { width: 73px; }
-  .xf45 { width: 82px; }
-  .xf50 { width: 91px; }
-  .xf55 { width: 100px; }
-  .xf60 { width: 109px; }
-  .xf65 { width: 118px; }
-  .xf70 { width: 127px; }
-  .xf75 { width: 137px; }
-  .xf80 { width: 146px; }
-  .xf85 { width: 155px; }
-  .xf90 { width: 164px; }
-  .xf95 { width: 173px; }
-  .xf100 { width: 182px; }
+  .xf5 { width: 12px; }
+  .xf10 { width: 23px; }
+  .xf15 { width: 35px; }
+  .xf20 { width: 46px; }
+  .xf25 { width: 59px; }
+  .xf30 { width: 71px; }
+  .xf35 { width: 82px; }
+  .xf40 { width: 94px; }
+  .xf45 { width: 105px; }
+  .xf50 { width: 117px; }
+  .xf55 { width: 129px; }
+  .xf60 { width: 140px; }
+  .xf65 { width: 152px; }
+  .xf70 { width: 163px; }
+  .xf75 { width: 176px; }
+  .xf80 { width: 188px; }
+  .xf85 { width: 199px; }
+  .xf90 { width: 211px; }
+  .xf95 { width: 222px; }
+  .xf100 { width: 234px; }
 
   /* ---------------- 传输失败页（设计稿「画板 1 副本 5」336x480）----------------
      红圈（r=82.19 → 164px，圆心 y=204.95）+ 白色叉 + 26px「传输出错」+ 日志区。
@@ -1625,15 +1644,15 @@ export default {
     flex-direction: column;
     align-items: center;
     /* 设计稿：圆顶 122.76，内容一直排到日志区底 464.49（底部只留 15.5px） */
-    padding-top: 123px;
+    padding-top: 132px;
     background-color: #000000;
   }
 
   .xerr-circle {
-    width: 164px;
-    height: 164px;
+    width: 198px;
+    height: 198px;
     flex-shrink: 0;
-    border-radius: 82px;
+    border-radius: 99px;
     align-items: center;
     justify-content: center;
     background-color: #ED4040;
@@ -1641,16 +1660,16 @@ export default {
 
   /* 叉的包围盒 90.68 → 91；卡片不设内边距，靠 align/justify 居中 */
   .xerr-cross {
-    width: 91px;
-    height: 91px;
+    width: 109px;
+    height: 109px;
   }
 
   /* 圆下缘 286.76 → 文字基线 330.6：与回传浮层同一套几何，直接沿用它的
      21px 标定值（那边实测过，改 22 会整体低 1~4px） */
   .xerr-title {
-    margin-top: 21px;
-    font-size: 26px;
-    line-height: 31px;
+    margin-top: 22px;
+    font-size: 31px;
+    line-height: 33px;
     font-weight: bold;
     color: #FFFFFF;
     text-align: center;
@@ -1659,8 +1678,8 @@ export default {
 
   /* 标题基线 330.6 → 日志区顶 341.05：31px 行盒吃掉大部分，余 2px */
   .xerr-log {
-    width: 270px;
-    height: 123px;
+    width: 347px;
+    height: 132px;
     flex-direction: column;
     margin-top: 2px;
     overflow: hidden;
@@ -1670,8 +1689,8 @@ export default {
      再长就靠 sync 侧截短 —— 这里 lines:1 兜底，绝不折行把日志区撑破。 */
   .xerr-line {
     width: 100%;
-    font-size: 20px;
-    line-height: 24px;
+    font-size: 24px;
+    line-height: 26px;
     color: rgba(255, 255, 255, 0.55);
     lines: 1;
   }
