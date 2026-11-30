@@ -101,14 +101,13 @@ jobs:
           git show main:patches/nexio-gesture-nav.patch    > /tmp/patches/nexio-gesture-nav.patch
           git show main:patches/nexio-remove-reward.patch  > /tmp/patches/nexio-remove-reward.patch
           git show main:patches/nexio-tab-compact.patch    > /tmp/patches/nexio-tab-compact.patch
-          git show main:patches/nexio-storage-shard.patch  > /tmp/patches/nexio-storage-shard.patch
           # 切到上游后工作区没有 fork 专属的 signing/，需从 fork main 取回 b64（step 8 还原签名要用）
           mkdir -p signing
           git show main:signing/debug-certificate.pem.b64 > signing/debug-certificate.pem.b64
           git show main:signing/debug-private.pem.b64     > signing/debug-private.pem.b64
-          # 八补丁按序重放：rw6 适配 → sync 稳定性 → group-card 组块化 → passive-mode 纯被动
-          # → gesture-nav 手势分区 → remove-reward 去打赏 → tab-compact tab紧凑化
-          # → storage-shard 存储分片（启动只读 meta+index+当前周）；--3way 失败时降级普通 apply
+          # 七补丁按序重放：rw6 适配 → sync 稳定性 → group-card 组块化 → passive-mode 纯被动
+          # → gesture-nav 手势分区 → remove-reward 去打赏 → tab-compact tab紧凑化；
+          # --3way 失败时降级普通 apply
           git apply --3way /tmp/patches/nexio-rw6-adapt.patch      || git apply /tmp/patches/nexio-rw6-adapt.patch
           git apply --3way /tmp/patches/nexio-sync-stability.patch || git apply /tmp/patches/nexio-sync-stability.patch
           git apply --3way /tmp/patches/nexio-group-card.patch     || git apply /tmp/patches/nexio-group-card.patch
@@ -116,7 +115,6 @@ jobs:
           git apply --3way /tmp/patches/nexio-gesture-nav.patch    || git apply /tmp/patches/nexio-gesture-nav.patch
           git apply --3way /tmp/patches/nexio-remove-reward.patch  || git apply /tmp/patches/nexio-remove-reward.patch
           git apply --3way /tmp/patches/nexio-tab-compact.patch    || git apply /tmp/patches/nexio-tab-compact.patch
-          git apply --3way /tmp/patches/nexio-storage-shard.patch  || git apply /tmp/patches/nexio-storage-shard.patch
           git status --short
 
       - name: 计算并注入 fork 版本号（防撞号 / 可覆盖安装）
